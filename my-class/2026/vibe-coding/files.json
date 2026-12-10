@@ -1,24 +1,12 @@
 {
   "examples": [
     {
-      "dir": "기억의 물방울",
-      "entry": "Memory Droplets.html"
-    },
-    {
       "dir": "대칭축 찾기",
       "entry": "대칭축 찾기.html"
     },
     {
-      "dir": "벽돌깨기(Brick Nova)",
-      "entry": "Brick Nova.html"
-    },
-    {
       "dir": "사람 vs AI",
       "entry": "AI vs Job.html"
-    },
-    {
-      "dir": "지렁이 게임",
-      "entry": "Neon Snake Game.html"
     },
     {
       "dir": "쿨낚시",
