@@ -306,12 +306,23 @@ function collide(){const us=[P,...enemies.filter(e=>!e.dead)];
 /* ---------- 타깃/카메라 ---------- */
 function target(){if(tgt&&!tgt.dead)return tgt;let b=null,bd=1e9;for(const e of enemies){if(e.dead)continue;const d=e.pos.distanceTo(P.pos);if(d<bd){bd=d;b=e}}return tgt=b}
 function cycle(){const l=enemies.filter(e=>!e.dead);if(l.length)tgt=l[(l.indexOf(tgt)+1)%l.length]}
+/* 점멸처럼 대상이 순간이동하면, 시점을 잠깐 멈췄다가 천천히 돌려 따라간다 */
+const CAM={hold:.2,turn:2.4,zoom:14,jump:2.5};
+const CS={tg:null,last:V(0,0,0),pan:false,wait:0,dist:0};
 function updCam(dt){const tg=target();
- if(lockOn&&tg){const d=tg.pos.clone().sub(P.pos);yaw+=angDiff(Math.atan2(d.x,d.z),yaw)*Math.min(1,10*dt);pitch+=(.2-pitch)*Math.min(1,5*dt)}
+ if(lockOn&&tg){const d=tg.pos.clone().sub(P.pos),an=Math.atan2(d.x,d.z),len=Math.hypot(d.x,d.z);
+  if(CS.tg===tg&&!CS.pan&&tg.pos.distanceTo(CS.last)>CAM.jump){CS.pan=true;CS.wait=CAM.hold;CS.dist=Math.hypot(CS.last.x-P.pos.x,CS.last.z-P.pos.z)}
+  if(CS.tg!==tg)CS.pan=false;CS.tg=tg;CS.last.copy(tg.pos);
+  if(!CS.pan)yaw+=angDiff(an,yaw)*Math.min(1,10*dt);
+  else if(CS.wait>0)CS.wait-=dt;
+  else{const a=angDiff(an,yaw),m=CAM.turn*dt;yaw+=Math.max(-m,Math.min(m,a*Math.min(1,6*dt)));CS.dist+=Math.max(-CAM.zoom*dt,Math.min(CAM.zoom*dt,len-CS.dist));
+   if(Math.abs(angDiff(an,yaw))<.03&&Math.abs(len-CS.dist)<.3)CS.pan=false}
+  pitch+=(.2-pitch)*Math.min(1,5*dt)}
+ if(!lockOn||!tg){CS.tg=null;CS.pan=false}
  const cp=Math.cos(pitch),f=V(Math.sin(yaw)*cp,-Math.sin(pitch),Math.cos(yaw)*cp),r=V(-Math.cos(yaw),0,Math.sin(yaw));
  const des=P.pos.clone().add(V(0,1.7,0)).addScaledVector(f,-5).addScaledVector(r,1.1);des.y=Math.max(.4,des.y);
  cam.position.lerp(des,1-Math.exp(-20*dt));
- if(lockOn&&tg)cam.lookAt(tg.pos.x,1.6,tg.pos.z);else cam.lookAt(cam.position.clone().add(f.clone().multiplyScalar(10)).addScaledVector(r,-1.1))}
+ if(lockOn&&tg&&CS.pan)cam.lookAt(P.pos.x+Math.sin(yaw)*CS.dist,1.6,P.pos.z+Math.cos(yaw)*CS.dist);else if(lockOn&&tg)cam.lookAt(tg.pos.x,1.6,tg.pos.z);else cam.lookAt(cam.position.clone().add(f.clone().multiplyScalar(10)).addScaledVector(r,-1.1))}
 /* ---------- 플레이어 ---------- */
 function updP(dt){if(P.dead){P.t+=dt;return}
  P.t+=dt*(P.slow>0&&P.state=='attack'?.75:1);P.slow=Math.max(0,P.slow-dt);if(P.state!='stagger')P.chill=Math.max(0,P.chill-dt);if(P.poison>0){P.poison-=dt;P.hp-=5*dt;chk()}P.flash=Math.max(0,P.flash-dt);P.pos.addScaledVector(P.kv,dt);P.kv.multiplyScalar(Math.exp(-4*dt));if(P.y>0){P.vy-=24*dt;P.y+=P.vy*dt;if(P.y<=0){P.y=0;P.vy=0}}P.parry=Math.max(0,P.parry-dt);P.lockT=Math.max(0,P.lockT-dt);P.stDelay-=dt;B.atk-=dt;B.roll-=dt;B.jump-=dt;B.parry-=dt;B.drink-=dt;
