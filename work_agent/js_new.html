@@ -1,0 +1,222 @@
+<script>
+/* S2 새 공문, S3 확인 */
+var DEFAULT_COLUMNS = {
+  'class': ['학급', '담임', '인원:number', '내용'],
+  staff: ['부서', '이름', '내용'],
+  student: ['학급', '번호', '이름', '내용']
+};
+
+function defaultColumns(unit) {
+  return (DEFAULT_COLUMNS[unit] || []).map(function (s) {
+    var p = s.split(':');
+    return { name: p[0], type: p[1] || 'text', options: [] };
+  });
+}
+
+function emptyDraft() {
+  return { docNumber: '', title: '', sender: '', summary: [], audience: '', tasks: [], externalDue: '', internalDue: '',
+    collections: [], messages: [], evidence: { due: '', audience: '' } };
+}
+
+/* param: { draft, categories } — 지난 건 복제 */
+VIEWS['new'] = function (box, param) {
+  var checks = ['열람', '안내', '취합', '외부제출'].map(function (name) {
+    var input = h('input', { type: 'checkbox', value: name });
+    input.checked = !!(param && param.categories.indexOf(name) >= 0);
+    return input;
+  });
+  var next = h('div');
+  function categories() { return checks.filter(function (c) { return c.checked; }).map(function (c) { return c.value; }); }
+  function refresh() {
+    next.textContent = '';
+    var cats = categories();
+    if (!cats.length) return;
+    if (cats[0] === '열람') return readOnlyStep(next);
+    if (param) {
+      next.appendChild(button('복제한 내용 확인하기', function () { confirmStep(box, param.draft, categories(), []); }, 'primary'));
+    } else {
+      pasteStep(next, box, categories);
+    }
+  }
+  checks.forEach(function (c) {
+    c.addEventListener('change', function () {
+      if (c.checked) checks.forEach(function (o) {
+        if (o !== c && (c.value === '열람' || o.value === '열람')) o.checked = false;
+      });
+      if (!next.querySelector('[data-paste]') || categories()[0] === '열람' || !categories().length) refresh();
+    });
+  });
+  box.appendChild(h('h2', {}, '새 공문'));
+  box.appendChild(h('div', { 'class': 'card' }, h('h3', {}, '1. 분류'),
+    h('div', { 'class': 'row' }, checks.map(function (c) { return h('label', {}, c, ' ' + c.value); })),
+    h('div', { 'class': 'muted' }, '열람은 단독으로 선택합니다.')));
+  box.appendChild(next);
+  refresh();
+};
+
+function readOnlyStep(next) {
+  var title = h('input', { type: 'text' });
+  var id = newRequestId();
+  next.appendChild(h('div', { 'class': 'card' }, field('제목', title),
+    h('div', { 'class': 'row' },
+      button('제목만 기록', function () {
+        var draft = emptyDraft();
+        draft.title = title.value;
+        draft.categories = ['열람'];
+        return call('apiSaveNotice', draft, id).then(function () { toast('기록했습니다.'); show('dashboard'); });
+      }, 'primary'),
+      button('기록하지 않고 종료', function () { show('dashboard'); }))));
+}
+
+function pasteStep(next, box, categories) {
+  var agree = h('input', { type: 'checkbox' });
+  var raw = h('textarea', { placeholder: 'AI의 JSON 응답을 붙여넣으세요', 'aria-label': 'AI 응답' });
+  var error = h('div', { 'class': 'error hidden' });
+  function agreed() {
+    if (!agree.checked) toast('개인정보 확인란을 먼저 체크하세요.', true);
+    return agree.checked;
+  }
+  next.appendChild(h('div', { 'class': 'card', 'data-paste': '1' },
+    h('h3', {}, '2. AI에게 맡기기'),
+    h('div', { 'class': 'warn' }, '개인정보가 들어 있거나 비공개인 공문은 외부 AI에 입력하지 마세요.'),
+    h('label', {}, agree, ' 이 공문에 개인정보·비공개 내용이 없음을 확인했습니다.'),
+    h('div', { 'class': 'row' }, button('지시문 복사', function () {
+      if (agreed()) return call('apiGetPrompt').then(function (p) { return copyText(p); });
+    })),
+    raw, error,
+    h('div', { 'class': 'row' },
+      button('응답 적용', function () {
+        if (!agreed()) return;
+        return call('apiParseAiJson', raw.value).then(function (r) {
+          if (!r.ok) {
+            error.textContent = r.error;
+            error.classList.remove('hidden');
+            return;
+          }
+          confirmStep(box, r.draft, categories(), r.warnings);
+        });
+      }, 'primary'),
+      button('직접 입력', function () { confirmStep(box, emptyDraft(), categories(), []); }))));
+}
+
+/* S3 확인 화면. 저장을 누르기 전에는 아무것도 만들지 않는다. */
+function confirmStep(box, draft, cats, warnings) {
+  box.textContent = '';
+  window.scrollTo(0, 0);
+  var requestId = newRequestId();
+  function text(value) { return h('input', { type: 'text', value: value }); }
+  function area(value) { return h('textarea', { value: value }); }
+  var docNumber = text(draft.docNumber), title = text(draft.title), sender = text(draft.sender),
+    audience = text(draft.audience), summary = area(draft.summary.join('\n')), tasks = area(draft.tasks.join('\n'));
+  var externalDue = h('input', { type: 'date', value: draft.externalDue });
+  var internalDue = h('input', { type: 'date', value: draft.internalDue });
+  var dueWarn = h('div', { 'class': 'warn hidden' });
+  var dupWarn = h('div', { 'class': 'warn hidden' });
+
+  function localToday() {
+    return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date());
+  }
+  function checkDue() {
+    var w = [];
+    if (internalDue.value && externalDue.value && internalDue.value > externalDue.value) w.push('교내기한이 외부기한보다 늦습니다.');
+    if (internalDue.value && internalDue.value < localToday()) w.push('교내기한이 이미 지났습니다.');
+    dueWarn.textContent = w.join('\n');
+    dueWarn.classList.toggle('hidden', !w.length);
+  }
+  function checkDup() {
+    if (!docNumber.value.trim()) return dupWarn.classList.add('hidden');
+    call('apiCheckDocNumber', docNumber.value).then(function (found) {
+      dupWarn.textContent = '같은 문서번호의 공문이 있습니다: ' + found;
+      dupWarn.classList.toggle('hidden', !found);
+    });
+  }
+  externalDue.addEventListener('change', function () {
+    call('apiDefaultInternalDue', externalDue.value).then(function (d) { internalDue.value = d; checkDue(); });
+  });
+  internalDue.addEventListener('change', checkDue);
+  docNumber.addEventListener('change', checkDup);
+
+  var collections = h('div');
+  function addCollection(c) {
+    var name = text(c.name || '');
+    var unit = h('select', {}, h('option', { value: '' }, '단위 선택'),
+      Object.keys(UNIT_LABEL).map(function (u) { return h('option', { value: u }, UNIT_LABEL[u]); }));
+    unit.value = c.unit || '';
+    var holder = h('div');
+    var editor = columnEditor(c.columns && c.columns.length ? c.columns : defaultColumns(c.unit));
+    holder.appendChild(editor);
+    unit.addEventListener('change', function () {
+      // 직접 고친 열이 없을 때만 기본 틀로 바꾼다.
+      var current = editor.read().map(function (x) { return x.name; }).join();
+      var isDefault = !current || Object.keys(DEFAULT_COLUMNS).some(function (u) {
+        return defaultColumns(u).map(function (x) { return x.name; }).join() === current;
+      });
+      if (!isDefault) return;
+      holder.textContent = '';
+      editor = columnEditor(defaultColumns(unit.value));
+      holder.appendChild(editor);
+    });
+    var card = h('div', { 'class': 'card' }, field('취합 이름', name, '비워 두면 공문 제목을 씁니다.'), field('단위', unit),
+      h('div', { 'class': 'muted' }, '명단 열(학급·담임·부서·이름·번호)은 자동으로 채우고, 제출상태·비고 열은 자동으로 붙습니다.'),
+      holder, h('div', { 'class': 'row' }, button('이 취합 삭제', function () { card.remove(); }, 'danger')));
+    card.read = function () { return { name: name.value, unit: unit.value, columns: editor.read() }; };
+    collections.appendChild(card);
+  }
+
+  var messages = h('div');
+  function addMessage(m) {
+    var target = h('select', { 'aria-label': '대상' }, Object.keys(TARGET_LABEL).map(function (t) { return h('option', { value: t }, TARGET_LABEL[t]); }));
+    target.value = m.target || 'all_staff';
+    var body = area(m.body || '');
+    var card = h('div', { 'class': 'card' }, field('대상', target), body,
+      h('div', { 'class': 'row' }, button('삭제', function () { card.remove(); }, 'danger')));
+    card.read = function () { return { target: target.value, body: body.value }; };
+    messages.appendChild(card);
+  }
+
+  var collecting = cats.indexOf('취합') >= 0;
+  if (collecting) (draft.collections.length ? draft.collections : [{ unit: 'class' }]).forEach(addCollection);
+  draft.messages.forEach(addMessage);
+
+  function save(allowDuplicate) {
+    var input = {
+      categories: cats, docNumber: docNumber.value, title: title.value, sender: sender.value, audience: audience.value,
+      summary: lines(summary.value), tasks: lines(tasks.value), externalDue: externalDue.value, internalDue: internalDue.value,
+      collections: Array.prototype.map.call(collections.children, function (c) { return c.read(); }),
+      messages: Array.prototype.map.call(messages.children, function (c) { return c.read(); }),
+      allowDuplicate: allowDuplicate
+    };
+    return call('apiSaveNotice', input, requestId).then(function (r) {
+      if (r.duplicate) {
+        openDialog('문서번호 중복', [h('p', {}, '같은 문서번호의 공문이 있습니다: ' + r.duplicate)], '그래도 저장', function () { return save(true); });
+        return;
+      }
+      show('detail', { id: r.id, create: true });
+    });
+  }
+
+  var evidence = draft.evidence || {};
+  box.appendChild(h('h2', {}, '3. 확인'));
+  if (warnings.length) box.appendChild(h('div', { 'class': 'warn' }, warnings.join('\n')));
+  box.appendChild(h('div', { 'class': 'card' },
+    field('제목', title), field('문서번호', docNumber), dupWarn, field('발신처', sender),
+    field('대상', audience, evidence.audience ? '원문 근거: ' + evidence.audience : ''),
+    field('요약 (한 줄에 하나)', summary), field('할 일 (한 줄에 하나)', tasks),
+    field('외부 제출기한', externalDue, evidence.due ? '원문 근거: ' + evidence.due : ''),
+    field('교내 취합기한', internalDue, '휴업일이 있으면 직접 조정하세요.'), dueWarn));
+  if (collecting) {
+    box.appendChild(h('h3', {}, '취합'));
+    box.appendChild(collections);
+    box.appendChild(h('div', { 'class': 'row' }, button('+ 취합 추가', function () { addCollection({ unit: 'class' }); })));
+  }
+  box.appendChild(h('h3', {}, '메시지'));
+  box.appendChild(h('div', { 'class': 'muted' }, '비워 두면 설정의 기본 서식으로 만듭니다. {교내기한}, {링크}는 자동으로 채웁니다.'));
+  box.appendChild(messages);
+  box.appendChild(h('div', { 'class': 'row' }, button('+ 메시지 추가', function () { addMessage({}); })));
+  box.appendChild(h('div', { 'class': 'row' },
+    button('저장하고 생성', function () { return save(false); }, 'primary'),
+    button('처음으로', function () { show('new'); })));
+  checkDue();
+  checkDup();
+}
+</script>

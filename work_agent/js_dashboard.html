@@ -1,0 +1,28 @@
+<script>
+/* S1 대시보드 */
+VIEWS.dashboard = function (box) {
+  call('apiDashboard').then(function (data) {
+    box.appendChild(h('h2', {}, '진행 중 공문'));
+    if (!data.notices.length) {
+      box.appendChild(h('div', { 'class': 'card' }, '진행 중인 공문이 없습니다. ',
+        button('새 공문', function () { show('new'); }, 'primary')));
+      return;
+    }
+    data.notices.forEach(function (n) {
+      var missing = h('span', { 'class': 'badge' }, n.collectionIds.length ? '미제출 확인 중…' : '취합 없음');
+      var late = n.status !== '마감' && [n.internalDue, n.externalDue].some(function (d) { return d && d < data.today; });
+      box.appendChild(h('div', { 'class': 'card' + (late ? ' overdue' : '') },
+        h('h3', {}, n.title),
+        h('div', { 'class': 'row' }, h('span', { 'class': 'badge' }, n.status), n.categories.join(' · '), missing),
+        h('div', { 'class': 'row' }, '교내', dday(n.internalDue, data.today), '외부', dday(n.externalDue, data.today)),
+        button('열기', function () { show('detail', n.id); }, 'primary')));
+      if (!n.collectionIds.length) return;
+      Promise.all(n.collectionIds.map(function (id) { return call('apiStatus', id); })).then(function (list) {
+        var count = list.reduce(function (sum, s) { return sum + s.missing.length; }, 0);
+        missing.textContent = '미제출 ' + count;
+        missing.className = 'badge ' + (count ? 'soon' : 'ok');
+      }, function () { missing.textContent = '미제출 확인 실패'; });
+    });
+  });
+};
+</script>

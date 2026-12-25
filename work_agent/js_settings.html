@@ -1,0 +1,31 @@
+<script>
+/* S7 설정 */
+VIEWS.settings = function (box) {
+  call('apiGetSettings').then(function (data) {
+    var s = data.settings;
+    function table(rows) { return rows.map(function (r) { return r.join('\t'); }).join('\n'); }
+    var staff = h('textarea', { value: table(data.staff) });
+    var classes = h('textarea', { value: table(data.classes) });
+    var keys = [
+      ['저장폴더ID', '저장 폴더 ID', 'input'], ['교내기한간격', '교내기한 간격 (근무일)', 'input'],
+      ['서식_안내', '안내 서식', 'area'], ['서식_학생안내', '학생 안내 서식', 'area'], ['서식_독촉', '독촉 서식 ({대상목록})', 'area'],
+      ['서식_정정', '정정 서식 ({변경내용})', 'area'], ['지시문', 'AI 지시문', 'area']
+    ];
+    var controls = {};
+    keys.forEach(function (k) {
+      controls[k[0]] = k[2] === 'area' ? h('textarea', { value: s[k[0]] || '' }) : h('input', { type: 'text', value: s[k[0]] || '' });
+    });
+    box.appendChild(h('h2', {}, '설정'));
+    box.appendChild(h('div', { 'class': 'card' },
+      field('교직원 명단', staff, '한 줄에 한 명: 이름, 부서, 이메일, 담임학급, 사용여부(N이면 제외). 시트에서 복사해 붙여넣을 수 있습니다.'),
+      field('학급 명단', classes, '한 줄에 한 학급: 학급, 담임이름. 비워 두면 교직원의 담임학급으로 만듭니다.')));
+    box.appendChild(h('div', { 'class': 'card' }, keys.map(function (k) { return field(k[1], controls[k[0]]); })));
+    box.appendChild(h('div', { 'class': 'row' }, button('설정 저장', function () {
+      var settings = {};
+      keys.forEach(function (k) { settings[k[0]] = controls[k[0]].value.trim(); });
+      return call('apiSaveSettings', { settings: settings, staff: parseRows(staff.value), classes: parseRows(classes.value) })
+        .then(function () { toast('저장했습니다.'); show('settings'); });
+    }, 'primary')));
+  });
+};
+</script>

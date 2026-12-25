@@ -1,0 +1,28 @@
+<script>
+/* S6 검색 */
+VIEWS.search = function (box) {
+  var text = h('input', { type: 'text', placeholder: '제목 또는 문서번호' });
+  var year = h('input', { type: 'number', placeholder: '연도', 'aria-label': '연도' });
+  var status = h('select', { 'aria-label': '상태' }, h('option', { value: '' }, '모든 상태'),
+    ['검토', '진행', '마감', '완료', '취소'].map(function (s) { return h('option', { value: s }, s); }));
+  var results = h('div');
+  function search() {
+    return call('apiSearch', { text: text.value, year: year.value, status: status.value }).then(function (list) {
+      results.textContent = '';
+      if (!list.length) results.appendChild(h('div', { 'class': 'card' }, '찾은 공문이 없습니다.'));
+      list.forEach(function (n) {
+        results.appendChild(h('div', { 'class': 'card' }, h('h3', {}, n.title),
+          h('div', { 'class': 'row' }, h('span', { 'class': 'badge' }, n.status), n.received, n.docNumber),
+          h('div', { 'class': 'row' },
+            button('열기', function () { show('detail', n.id); }, 'primary'),
+            button('복제', function () { return call('apiCloneDraft', n.id).then(function (d) { show('new', d); }); }))));
+      });
+    });
+  }
+  text.addEventListener('keydown', function (e) { if (e.key === 'Enter') search(); });
+  box.appendChild(h('h2', {}, '검색'));
+  box.appendChild(h('div', { 'class': 'card' }, text, h('div', { 'class': 'row' }, year, status, button('검색', search, 'primary'))));
+  box.appendChild(results);
+  search();
+};
+</script>

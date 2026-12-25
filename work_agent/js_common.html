@@ -1,0 +1,172 @@
+<script>
+/* 화면 전환, 서버 호출, 복사, 오류 표시. 사용자 값은 항상 글자(textContent)로만 출력한다. */
+var VIEWS = {};
+var UNIT_LABEL = { 'class': '학급', staff: '교직원', student: '학생' };
+var TYPE_LABEL = { text: '글자', number: '숫자', date: '날짜', choice: '선택 목록' };
+var TARGET_LABEL = { homeroom: '담임', department: '부서', all_staff: '전체 교직원', student: '학생 안내' };
+var pending = 0;
+
+function h(tag, attrs) {
+  var el = document.createElement(tag);
+  Object.keys(attrs || {}).forEach(function (k) {
+    var v = attrs[k];
+    if (k.indexOf('on') === 0) el.addEventListener(k.slice(2), v);
+    else if (k === 'class') el.className = v;
+    else if (k === 'value' || k === 'checked' || k === 'disabled') el[k] = v;
+    else el.setAttribute(k, v);
+  });
+  Array.prototype.slice.call(arguments, 2).forEach(function add(child) {
+    if (Array.isArray(child)) child.forEach(add);
+    else if (child !== null && child !== undefined && child !== false) {
+      el.appendChild(child.nodeType ? child : document.createTextNode(String(child)));
+    }
+  });
+  return el;
+}
+
+function busy(delta) {
+  pending += delta;
+  document.getElementById('busy').classList.toggle('hidden', pending <= 0);
+}
+
+var toastTimer;
+function toast(message, bad) {
+  var el = document.getElementById('toast');
+  el.textContent = message;
+  el.className = bad ? 'bad' : '';
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(function () { el.className = 'hidden'; }, bad ? 7000 : 3000);
+}
+
+function call(name) {
+  var args = Array.prototype.slice.call(arguments, 1);
+  busy(1);
+  return new Promise(function (resolve, reject) {
+    var run = google.script.run
+      .withSuccessHandler(function (result) { busy(-1); resolve(result); })
+      .withFailureHandler(function (error) {
+        busy(-1);
+        toast(error.message || String(error), true);
+        reject(error);
+      });
+    run[name].apply(run, args);
+  });
+}
+
+/** 처리 중에는 버튼을 끈다 (중복 실행 방지). */
+function button(label, onClick, cls) {
+  var el = h('button', { type: 'button', 'class': cls || '' }, label);
+  el.addEventListener('click', function () {
+    el.disabled = true;
+    Promise.resolve().then(onClick).catch(function (e) { console.error(e); })
+      .then(function () { el.disabled = false; });
+  });
+  return el;
+}
+
+function newRequestId() {
+  return Date.now().toString(36) + Math.random().toString(36).slice(2);
+}
+
+/** 복사. 실패하면 전체를 선택해 둔다. */
+function copyText(text, sourceBox) {
+  function fallback() {
+    var box = sourceBox || h('textarea', { value: text });
+    if (!sourceBox) document.body.appendChild(box);
+    box.value = text;
+    box.focus();
+    box.select();
+    var ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+    if (!sourceBox) {
+      if (ok) box.remove();
+      else {
+        box.remove();
+        openDialog('직접 복사하세요 (Ctrl+C)', [h('textarea', { value: text, id: 'manualCopy' })]);
+        document.getElementById('manualCopy').select();
+      }
+    }
+    toast(ok ? '복사했습니다.' : '복사하지 못했습니다. 선택된 글을 Ctrl+C로 복사하세요.', !ok);
+    return ok;
+  }
+  if (!navigator.clipboard) return Promise.resolve(fallback());
+  return navigator.clipboard.writeText(text).then(function () { toast('복사했습니다.'); return true; }, fallback);
+}
+
+function openDialog(title, body, okLabel, onOk) {
+  var d = document.getElementById('dialog');
+  d.textContent = '';
+  d.appendChild(h('h3', {}, title));
+  body.forEach(function (node) { d.appendChild(node); });
+  d.appendChild(h('div', { 'class': 'row' },
+    onOk ? button(okLabel, function () { d.close(); return onOk(); }, 'primary') : null,
+    button('닫기', function () { d.close(); })));
+  d.showModal();
+}
+
+function show(view, param) {
+  document.querySelectorAll('nav button').forEach(function (b) {
+    b.classList.toggle('active', b.dataset.view === view);
+  });
+  var root = document.getElementById('view');
+  root.textContent = '';
+  var box = h('div');
+  root.appendChild(box);
+  window.scrollTo(0, 0);
+  VIEWS[view](box, param);
+}
+
+function field(label, control, note) {
+  return h('label', { 'class': 'field' }, h('span', {}, label), control, note ? h('div', { 'class': 'muted' }, note) : null);
+}
+
+function lines(text) {
+  return String(text).split('\n').map(function (s) { return s.trim(); }).filter(Boolean);
+}
+
+/** 시트에서 붙여 넣은 표(탭 구분) 또는 쉼표 구분 */
+function parseRows(text) {
+  return String(text).split('\n').filter(function (l) { return l.trim(); }).map(function (l) {
+    return l.split(l.indexOf('\t') >= 0 ? '\t' : ',').map(function (s) { return s.trim(); });
+  });
+}
+
+function dday(date, today) {
+  if (!date) return h('span', { 'class': 'badge' }, '기한 없음');
+  var n = Math.round((Date.parse(date) - Date.parse(today)) / 86400000);
+  var label = n === 0 ? 'D-day' : n > 0 ? 'D-' + n : '기한 초과 ' + (-n) + '일';
+  return h('span', { 'class': 'badge ' + (n < 0 ? 'late' : n <= 2 ? 'soon' : '') }, label + ' (' + date + ')');
+}
+
+/** 취합 열 편집: 추가, 삭제, 순서 변경 */
+function columnEditor(columns, lockExisting) {
+  var list = h('div');
+  function addRow(c, existing) {
+    var name = h('input', { type: 'text', value: c.name || '', placeholder: '열 이름', 'aria-label': '열 이름' });
+    var type = h('select', { 'aria-label': '열 유형' }, h('option', { value: '' }, '유형 선택'),
+      Object.keys(TYPE_LABEL).map(function (t) { return h('option', { value: t }, TYPE_LABEL[t]); }));
+    type.value = c.type === undefined ? 'text' : c.type;
+    var options = h('input', { type: 'text', value: (c.options || []).join(', '), placeholder: '선택 항목 (쉼표 구분)', 'aria-label': '선택 항목' });
+    if (existing && lockExisting) { name.disabled = true; type.disabled = true; options.disabled = true; }
+    var row = h('div', { 'class': 'colrow' }, name, type, options, h('div', { 'class': 'row' },
+      button('▲', function () { if (row.previousSibling) list.insertBefore(row, row.previousSibling); }),
+      button('▼', function () { if (row.nextSibling) list.insertBefore(row.nextSibling, row); }),
+      button('삭제', function () { row.remove(); }, 'danger')));
+    row.read = function () {
+      return { name: name.value.trim(), type: type.value, options: options.value.split(',').map(function (s) { return s.trim(); }).filter(Boolean) };
+    };
+    list.appendChild(row);
+  }
+  columns.forEach(function (c) { addRow(c, true); });
+  var el = h('div', {}, list, button('+ 열 추가', function () { addRow({}, false); }));
+  el.read = function () { return Array.prototype.map.call(list.children, function (r) { return r.read(); }); };
+  return el;
+}
+
+function start() {
+  document.querySelectorAll('nav button').forEach(function (b) {
+    b.addEventListener('click', function () { show(b.dataset.view); });
+  });
+  call('apiInit').then(function () { show('dashboard'); });
+}
+</script>

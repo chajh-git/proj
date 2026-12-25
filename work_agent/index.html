@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <?!= include('style'); ?>
+</head>
+<body>
+  <header>
+    <h1>공문 처리 도우미</h1>
+    <nav>
+      <button type="button" data-view="dashboard">대시보드</button>
+      <button type="button" data-view="new">새 공문</button>
+      <button type="button" data-view="search">검색</button>
+      <button type="button" data-view="settings">설정</button>
+    </nav>
+  </header>
+  <div id="busy" class="hidden" role="status">처리 중…</div>
+  <div id="toast" class="hidden" role="alert"></div>
+  <main id="view"></main>
+  <dialog id="dialog"></dialog>
+  <?!= include('js_common'); ?>
+  <?!= include('js_dashboard'); ?>
+  <?!= include('js_new'); ?>
+  <?!= include('js_detail'); ?>
+  <?!= include('js_search'); ?>
+  <?!= include('js_settings'); ?>
+  <script>start();</script>
+</body>
+</html>

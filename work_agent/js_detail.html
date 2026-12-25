@@ -1,0 +1,177 @@
+<script>
+/* S4 공문 상세, S5 취합 현황. param: 공문ID 또는 { id, create } */
+VIEWS.detail = function (box, param) {
+  var id = param.id || param;
+  call('apiGetNotice', id).then(function (n) {
+    renderDetail(box, n);
+    if (!param.create) return;
+    var todo = n.collections.filter(function (c) { return c.status === '생성중'; });
+    if (!todo.length) return;
+    // 하나씩 만든다. 실패한 건은 '이어서 생성'으로 남는다.
+    todo.reduce(function (chain, c) {
+      return chain.then(function () { return call('apiCreateCollection', c.id).catch(function () {}); });
+    }, Promise.resolve()).then(function () { show('detail', id); });
+  });
+};
+
+function renderDetail(box, n) {
+  function reload() { show('detail', n.id); }
+  box.textContent = '';
+  box.appendChild(h('h2', {}, n.title));
+
+  var statusButtons = n.nextStatuses.map(function (s) {
+    var label = s === '진행' && n.status === '마감' ? '다시 열기' : s + ' 처리';
+    return button(label, function () { return call('apiSetStatus', n.id, s).then(reload); }, 'primary');
+  });
+  box.appendChild(h('div', { 'class': 'card' },
+    h('div', { 'class': 'row' }, h('span', { 'class': 'badge' }, n.status), n.categories.join(' · ')),
+    h('div', { 'class': 'muted' }, [n.docNumber, n.sender, '접수 ' + n.received].filter(Boolean).join(' · ')),
+    n.audience ? h('div', {}, '대상: ' + n.audience) : null,
+    h('div', {}, '교내기한: ' + (n.internalDue || '없음') + ' / 외부기한: ' + (n.externalDue || '없음')),
+    n.summary.length ? h('ul', {}, n.summary.map(function (s) { return h('li', {}, s); })) : null,
+    n.tasks.length ? h('div', {}, h('h3', {}, '할 일'), n.tasks.map(function (t, i) {
+      var check = h('input', { type: 'checkbox', checked: t.done });
+      check.addEventListener('change', function () { call('apiSetTask', n.id, i, check.checked); });
+      return h('div', {}, h('label', {}, check, ' ' + t.text));
+    })) : null,
+    h('div', { 'class': 'row' }, statusButtons,
+      n.status !== '취소' ? button('정정·연장', function () { amendForm(box, n); }) : null,
+      n.status !== '취소' ? button('공문 취소', function () {
+        openDialog('공문 취소', [h('p', {}, '이 공문을 취소 상태로 바꿉니다. 시트 파일은 지우지 않습니다.')], '취소 처리',
+          function () { return call('apiSetStatus', n.id, '취소').then(reload); });
+      }, 'danger') : null)));
+
+  n.collections.filter(function (c) { return c.status !== '취소'; }).forEach(function (c) {
+    box.appendChild(collectionCard(n, c, reload));
+  });
+
+  if (n.messages.length) {
+    box.appendChild(h('h3', {}, '메시지'));
+    n.messages.slice().reverse().forEach(function (m) { box.appendChild(messageCard(m)); });
+  }
+  if (n.history.length) {
+    box.appendChild(h('div', { 'class': 'card' }, h('h3', {}, '이력'), n.history.map(function (x) {
+      return h('div', { 'class': 'pre' }, h('span', { 'class': 'muted' }, x.at + ' '), x.action + (x.detail ? ' — ' + x.detail : ''));
+    })));
+  }
+}
+
+function collectionCard(n, c, reload) {
+  var card = h('div', { 'class': 'card' }, h('h3', {}, c.name + ' (' + UNIT_LABEL[c.unit] + ' 취합)'));
+  if (c.status === '생성중') {
+    card.appendChild(h('div', { 'class': 'warn' }, '시트 생성이 끝나지 않았습니다.'));
+    card.appendChild(h('div', { 'class': 'row' },
+      button('이어서 생성', function () { return call('apiCreateCollection', c.id).then(reload); }, 'primary'),
+      button('삭제(취소 표시)', function () { return call('apiCancelCollection', c.id).then(reload); }, 'danger')));
+    return card;
+  }
+  var result = h('div');
+  card.appendChild(h('div', { 'class': 'row' },
+    h('a', { href: c.url, target: '_blank', rel: 'noopener' }, '취합 시트 열기'),
+    button('공유', function () {
+      return call('apiSharePreview', c.id).then(function (p) {
+        openDialog('공유 대상 확인', [
+          p.missing.length ? h('div', { 'class': 'warn' }, '이메일이 없거나 담임이 없어 공유에서 빠짐:\n' + p.missing.join(', ')) : h('span'),
+          h('p', {}, '아래 ' + p.targets.length + '명에게 편집 권한을 줍니다. 구글에서 알림 메일이 갈 수 있습니다.'),
+          h('div', { 'class': 'pre' }, p.targets.join('\n'))
+        ], p.targets.length ? '공유' : null, p.targets.length ? function () {
+          return call('apiShare', c.id).then(function (r) {
+            toast(r.shared + '명에게 공유했습니다.' + (r.failed.length ? '\n실패: ' + r.failed.join(', ') : ''), r.failed.length > 0);
+            reload();
+          });
+        } : null);
+      });
+    }, 'primary'),
+    button('취합 현황', function () { return showStatus(result, c); }),
+    button('제출용 표', function () { return showTable(result, c); })));
+  card.appendChild(result);
+  return card;
+}
+
+function showStatus(result, c) {
+  return call('apiStatus', c.id).then(function (s) {
+    result.textContent = '';
+    [['미제출', s.missing], ['제출', s.submitted], ['해당 없음', s.none]].forEach(function (g) {
+      result.appendChild(h('div', {}, h('strong', {}, g[0] + ' ' + g[1].length + ': '), g[1].join(', ') || '-'));
+    });
+    if (s.missing.length) {
+      result.appendChild(h('div', { 'class': 'row' }, button('독촉 메시지 만들기', function () {
+        return call('apiCreateReminder', c.id).then(function (m) { result.appendChild(messageCard(m)); });
+      })));
+    }
+  });
+}
+
+function showTable(result, c) {
+  return call('apiSubmitTable', c.id).then(function (t) {
+    result.textContent = '';
+    if (t.warnings.length) result.appendChild(h('div', { 'class': 'warn' }, t.warnings.join('\n')));
+    function row(tag, cells) { return h('tr', {}, cells.map(function (v) { return h(tag, {}, v); })); }
+    result.appendChild(h('div', { 'class': 'scroll' }, h('table', {}, row('th', t.header),
+      t.rows.map(function (r) { return row('td', r); }), t.totals ? row('th', t.totals) : null)));
+    result.appendChild(h('div', { 'class': 'row' }, '총 ' + t.count + '건',
+      button('표 복사', function () { return copyText(t.tsv); }, 'primary')));
+  });
+}
+
+function messageCard(m) {
+  var body = h('textarea', { value: m.body, 'aria-label': '본문' });
+  var preview = h('textarea', { 'aria-label': '보낼 내용', readonly: 'readonly' });
+  var reason = h('div', { 'class': 'error' });
+  var copy = button('복사', function () {
+    // 저장하지 않은 편집이 있으면 먼저 저장해 다시 검사한다.
+    var ready = body.value === m.body ? Promise.resolve() : save();
+    return ready.then(function () {
+      if (m.blocked) return toast(m.blocked, true);
+      return copyText(m.text, preview).then(function (ok) { if (ok) return call('apiMarkCopied', m.id); });
+    });
+  }, 'primary');
+  function paint() {
+    preview.value = m.text;
+    reason.textContent = m.blocked;
+    reason.classList.toggle('hidden', !m.blocked);
+  }
+  function save() {
+    return call('apiSaveMessage', m.id, body.value).then(function (updated) { m = updated; body.value = m.body; paint(); });
+  }
+  paint();
+  return h('div', { 'class': 'card' },
+    h('div', { 'class': 'row' }, h('span', { 'class': 'badge' }, m.kind), TARGET_LABEL[m.target] || m.target,
+      m.copiedAt ? h('span', { 'class': 'muted' }, '복사 ' + m.copiedAt) : null),
+    field('편집 (자리표시자 사용 가능)', body), field('보낼 내용', preview), reason,
+    h('div', { 'class': 'row' }, copy, button('저장', function () { return save().then(function () { toast('저장했습니다.'); }); })));
+}
+
+function amendForm(box, n) {
+  box.textContent = '';
+  window.scrollTo(0, 0);
+  var title = h('input', { type: 'text', value: n.title });
+  var audience = h('input', { type: 'text', value: n.audience });
+  var summary = h('textarea', { value: n.summary.join('\n') });
+  var tasks = h('textarea', { value: n.tasks.map(function (t) { return t.text; }).join('\n') });
+  var externalDue = h('input', { type: 'date', value: n.externalDue });
+  var internalDue = h('input', { type: 'date', value: n.internalDue });
+  externalDue.addEventListener('change', function () {
+    call('apiDefaultInternalDue', externalDue.value).then(function (d) { internalDue.value = d; });
+  });
+  var editors = n.collections.filter(function (c) { return c.status !== '취소'; }).map(function (c) {
+    return { id: c.id, name: c.name, editor: columnEditor(c.columns.filter(function (x) { return !x.hidden; }), true) };
+  });
+  box.appendChild(h('h2', {}, '정정·연장'));
+  box.appendChild(h('div', { 'class': 'card' }, field('제목', title), field('대상', audience), field('요약', summary),
+    field('할 일', tasks), field('외부 제출기한', externalDue), field('교내 취합기한', internalDue)));
+  editors.forEach(function (e) {
+    box.appendChild(h('div', { 'class': 'card' }, h('h3', {}, e.name + ' 열'),
+      h('div', { 'class': 'muted' }, '열을 추가해도 기존 값은 남습니다. 삭제한 열은 시트에서 숨김 처리합니다.'), e.editor));
+  });
+  box.appendChild(h('div', { 'class': 'row' },
+    button('정정 저장', function () {
+      return call('apiAmendNotice', n.id, {
+        title: title.value, audience: audience.value, summary: lines(summary.value), tasks: lines(tasks.value),
+        externalDue: externalDue.value, internalDue: internalDue.value,
+        collections: editors.map(function (e) { return { id: e.id, columns: e.editor.read() }; })
+      }).then(function () { toast('정정했습니다. 정정 안내 메시지를 확인하세요.'); show('detail', n.id); });
+    }, 'primary'),
+    button('돌아가기', function () { show('detail', n.id); })));
+}
+</script>
