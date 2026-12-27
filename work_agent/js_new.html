@@ -18,7 +18,7 @@ function emptyDraft() {
     collections: [], messages: [], evidence: { due: '', audience: '' } };
 }
 
-/* param: { draft, categories } — 지난 건 복제 */
+/* param: { draft, categories } — 지난 건 복제. inboxFileId 가 있으면 접수함에서 가져온 것 */
 VIEWS['new'] = function (box, param) {
   var checks = ['열람', '안내', '취합', '외부제출'].map(function (name) {
     var input = h('input', { type: 'checkbox', value: name });
@@ -31,9 +31,11 @@ VIEWS['new'] = function (box, param) {
     next.textContent = '';
     var cats = categories();
     if (!cats.length) return;
-    if (cats[0] === '열람') return readOnlyStep(next);
+    if (cats[0] === '열람') return readOnlyStep(next, param);
     if (param) {
-      next.appendChild(button('복제한 내용 확인하기', function () { confirmStep(box, param.draft, categories(), []); }, 'primary'));
+      next.appendChild(button('내용 확인하기', function () {
+        confirmStep(box, param.draft, categories(), param.warnings || [], param.inboxFileId);
+      }, 'primary'));
     } else {
       pasteStep(next, box, categories);
     }
@@ -47,6 +49,7 @@ VIEWS['new'] = function (box, param) {
     });
   });
   box.appendChild(h('h2', {}, '새 공문'));
+  if (!param) box.appendChild(inboxCard());
   box.appendChild(h('div', { 'class': 'card' }, h('h3', {}, '1. 분류'),
     h('div', { 'class': 'row' }, checks.map(function (c) { return h('label', {}, c, ' ' + c.value); })),
     h('div', { 'class': 'muted' }, '열람은 단독으로 선택합니다.')));
@@ -54,8 +57,33 @@ VIEWS['new'] = function (box, param) {
   refresh();
 };
 
-function readOnlyStep(next) {
-  var title = h('input', { type: 'text' });
+/* 접수함 목록 */
+function inboxCard() {
+  var list = h('div', { 'class': 'muted' }, '확인 중…');
+  function load() {
+    return call('apiListInbox').then(function (files) {
+      list.textContent = '';
+      list.className = '';
+      if (!files.length) list.appendChild(h('div', { 'class': 'muted' }, '새 분석 결과가 없습니다.'));
+      files.forEach(function (f) {
+        list.appendChild(h('div', { 'class': 'row' }, h('span', {}, f.name), h('span', { 'class': 'muted' }, f.created),
+          button('가져오기', function () {
+            return call('apiReadInbox', f.id).then(function (r) {
+              if (!r.ok) return openDialog(r.error, [h('textarea', { value: r.raw, readonly: 'readonly' })]);
+              show('new', r);
+            });
+          }, 'primary'),
+          button('치우기', function () { return call('apiArchiveInbox', f.id).then(load); })));
+      });
+    });
+  }
+  load();
+  return h('div', { 'class': 'card' }, h('h3', {}, '접수함 (Claude 분석 결과)'), list,
+    h('div', { 'class': 'row' }, button('새로 고침', load)));
+}
+
+function readOnlyStep(next, param) {
+  var title = h('input', { type: 'text', value: param ? param.draft.title : '' });
   var id = newRequestId();
   next.appendChild(h('div', { 'class': 'card' }, field('제목', title),
     h('div', { 'class': 'row' },
@@ -63,6 +91,7 @@ function readOnlyStep(next) {
         var draft = emptyDraft();
         draft.title = title.value;
         draft.categories = ['열람'];
+        if (param) draft.inboxFileId = param.inboxFileId;
         return call('apiSaveNotice', draft, id).then(function () { toast('기록했습니다.'); show('dashboard'); });
       }, 'primary'),
       button('기록하지 않고 종료', function () { show('dashboard'); }))));
@@ -100,7 +129,7 @@ function pasteStep(next, box, categories) {
 }
 
 /* S3 확인 화면. 저장을 누르기 전에는 아무것도 만들지 않는다. */
-function confirmStep(box, draft, cats, warnings) {
+function confirmStep(box, draft, cats, warnings, inboxFileId) {
   box.textContent = '';
   window.scrollTo(0, 0);
   var requestId = newRequestId();
@@ -184,7 +213,7 @@ function confirmStep(box, draft, cats, warnings) {
       summary: lines(summary.value), tasks: lines(tasks.value), externalDue: externalDue.value, internalDue: internalDue.value,
       collections: Array.prototype.map.call(collections.children, function (c) { return c.read(); }),
       messages: Array.prototype.map.call(messages.children, function (c) { return c.read(); }),
-      allowDuplicate: allowDuplicate
+      allowDuplicate: allowDuplicate, inboxFileId: inboxFileId
     };
     return call('apiSaveNotice', input, requestId).then(function (r) {
       if (r.duplicate) {

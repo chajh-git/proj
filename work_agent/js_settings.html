@@ -16,6 +16,11 @@ VIEWS.settings = function (box) {
       controls[k[0]] = k[2] === 'area' ? h('textarea', { value: s[k[0]] || '' }) : h('input', { type: 'text', value: s[k[0]] || '' });
     });
     box.appendChild(h('h2', {}, '설정'));
+    box.appendChild(h('div', { 'class': 'card' }, h('h3', {}, 'Claude 연결'),
+      h('div', { 'class': 'muted' }, '복사한 글을 Claude 공문 프로젝트의 지침에 붙여넣으세요. 지시문을 바꾼 뒤에는 저장하고 다시 복사합니다.'),
+      h('div', { 'class': 'row' }, button('프로젝트 지침 복사', function () {
+        return call('apiProjectInstructions').then(function (t) { return copyText(t); });
+      }, 'primary'))));
     box.appendChild(h('div', { 'class': 'card' },
       field('교직원 명단', staff, '한 줄에 한 명: 이름, 부서, 이메일, 담임학급, 사용여부(N이면 제외). 시트에서 복사해 붙여넣을 수 있습니다.'),
       field('학급 명단', classes, '한 줄에 한 학급: 학급, 담임이름. 비워 두면 교직원의 담임학급으로 만듭니다.')));

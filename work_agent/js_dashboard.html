@@ -2,6 +2,13 @@
 /* S1 대시보드 */
 VIEWS.dashboard = function (box) {
   call('apiDashboard').then(function (data) {
+    var inbox = h('div');
+    box.appendChild(inbox);
+    call('apiListInbox').then(function (files) {
+      if (!files.length) return;
+      inbox.appendChild(h('div', { 'class': 'card' }, '접수함에 새 분석 결과 ' + files.length + '건 ',
+        button('확인하기', function () { show('new'); }, 'primary')));
+    });
     box.appendChild(h('h2', {}, '진행 중 공문'));
     if (!data.notices.length) {
       box.appendChild(h('div', { 'class': 'card' }, '진행 중인 공문이 없습니다. ',

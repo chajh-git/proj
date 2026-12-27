@@ -82,6 +82,7 @@ function apiInit() {
       setSetting_('저장폴더ID', folder.getId());
       DriveApp.getFileById(ss.getId()).moveTo(folder);
     }
+    ensureInbox_();
     return true;
   });
 }

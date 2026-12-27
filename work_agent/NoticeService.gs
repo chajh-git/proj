@@ -195,6 +195,9 @@ function apiSaveNotice(input, requestId) {
       messages.forEach(function (m) { addMessage_(id, '안내', m.target, m.body); });
     }
     log_('공문 저장', id, title);
+    if (input.inboxFileId) {
+      try { apiArchiveInbox(input.inboxFileId); } catch (e) { log_('접수함 정리 실패', id, e.message); }
+    }
     if (requestId) cache.put('notice_' + requestId, id, 21600);
     return { id: id };
   });
