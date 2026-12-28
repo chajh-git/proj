@@ -1,8 +1,10 @@
 <style>
   :root {
-    --bg: #f5f6f8; --card: #ffffff; --text: #1d2430; --muted: #667085; --line: #d9dee6;
-    --accent: #2457d6; --accent-text: #ffffff; --warn-bg: #fff4d6; --warn: #8a5a00;
-    --danger-bg: #fde8e8; --danger: #b42318; --ok: #1a7f46;
+    color-scheme: dark;
+    --bg: #12151b; --card: #1b2029; --text: #e6e9ef; --muted: #9aa4b5; --line: #343c4a;
+    --accent: #3d6fe0; --accent-text: #ffffff; --warn-bg: #3a2f12; --warn: #f2c94c;
+    --danger-bg: #3d1d1f; --danger: #ff8a80; --ok: #5fd08f; --link: #8ab4ff;
+    --toast-bg: #394253;
     --font: -apple-system, "Segoe UI", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
     --gap: 12px; --radius: 8px;
   }
@@ -10,6 +12,7 @@
   body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 var(--font); }
   header { display: flex; flex-wrap: wrap; gap: var(--gap); align-items: center; justify-content: space-between;
     padding: var(--gap) 20px; background: var(--card); border-bottom: 1px solid var(--line); }
+  a { color: var(--link); }
   h1 { font-size: 18px; margin: 0; }
   h2 { font-size: 20px; margin: 0 0 var(--gap); }
   h3 { font-size: 16px; margin: 0 0 var(--gap); }
@@ -40,10 +43,11 @@
   .scroll { overflow-x: auto; }
   table { border-collapse: collapse; width: 100%; }
   th, td { border: 1px solid var(--line); padding: 4px 8px; text-align: left; white-space: nowrap; }
-  dialog { border: 1px solid var(--line); border-radius: var(--radius); max-width: 520px; width: 92%; }
-  #busy, #toast { position: fixed; right: 16px; bottom: 16px; padding: 10px 16px; border-radius: var(--radius); background: var(--text); color: var(--accent-text); z-index: 10; max-width: 90%; }
+  dialog::backdrop { background: rgba(0, 0, 0, .65); }
+  dialog { background: var(--card); color: var(--text); border: 1px solid var(--line); border-radius: var(--radius); max-width: 520px; width: 92%; }
+  #busy, #toast { position: fixed; right: 16px; bottom: 16px; padding: 10px 16px; border-radius: var(--radius); background: var(--toast-bg); color: var(--text); z-index: 10; max-width: 90%; }
   #toast { bottom: 68px; white-space: pre-wrap; }
-  #toast.bad { background: var(--danger); }
+  #toast.bad { background: var(--danger-bg); color: var(--danger); border: 1px solid var(--danger); }
   .hidden { display: none !important; }
   @media (max-width: 600px) { .colrow { grid-template-columns: 1fr 1fr; } main { padding: 12px; } }
 </style>
