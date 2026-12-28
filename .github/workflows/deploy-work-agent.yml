@@ -1,0 +1,53 @@
+# work_agent 폴더가 바뀌면 Apps Script에 올리고 기존 웹 앱 배포를 새 버전으로 갱신한다.
+# 필요한 Secrets: CLASPRC_JSON, SCRIPT_ID, DEPLOYMENT_ID
+name: Deploy work_agent
+
+on:
+  push:
+    branches: [work-agent-service]
+    paths: ['work_agent/**', '.github/workflows/deploy-work-agent.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-work-agent
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      SCRIPT_ID: ${{ secrets.SCRIPT_ID }}
+      DEPLOYMENT_ID: ${{ secrets.DEPLOYMENT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install -g @google/clasp@3
+
+      - name: 인증 정보 준비
+        env:
+          CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
+        run: |
+          for name in CLASPRC_JSON SCRIPT_ID DEPLOYMENT_ID; do
+            [ -n "${!name}" ] || { echo "::error::Secret $name 이(가) 비어 있습니다."; exit 1; }
+          done
+          printf '%s' "$CLASPRC_JSON" > "$HOME/.clasprc.json"
+          node -e 'JSON.parse(require("fs").readFileSync(process.env.HOME + "/.clasprc.json", "utf8"))' 2>/dev/null \
+            || { echo "::error::CLASPRC_JSON 형식이 잘못됐습니다. { 부터 } 까지 다시 등록하세요."; exit 1; }
+
+      - name: 대상 프로젝트 확인
+        run: |
+          mkdir "$RUNNER_TEMP/remote" && cd "$RUNNER_TEMP/remote"
+          printf '{"scriptId":"%s"}' "$SCRIPT_ID" > .clasp.json
+          clasp pull > /dev/null
+          grep -rq '공문처리도우미' . || { echo "::error::SCRIPT_ID의 프로젝트가 공문 처리 도우미가 아닙니다. 덮어쓰지 않고 중단합니다."; exit 1; }
+
+      - name: 코드 올리기
+        run: |
+          printf '{"scriptId":"%s","rootDir":"work_agent"}' "$SCRIPT_ID" > .clasp.json
+          clasp push --force
+
+      - name: 웹 앱 배포 갱신
+        run: clasp update-deployment "$DEPLOYMENT_ID" --description "GitHub ${GITHUB_SHA::7}"
