@@ -114,9 +114,21 @@ function showTable(result, c) {
   });
 }
 
+/* 입력칸 높이를 내용 전체에 맞춘다. 화면에 붙은 뒤에 재야 한다. */
+function fitHeight(box) {
+  if (!box.isConnected) return;
+  box.style.height = 'auto';
+  box.style.height = (box.scrollHeight + box.offsetHeight - box.clientHeight) + 'px';
+}
+
+window.addEventListener('resize', function () {
+  document.querySelectorAll('textarea[data-fit]').forEach(fitHeight);
+});
+
 function messageCard(m) {
-  var body = h('textarea', { value: m.body, 'aria-label': '본문' });
-  var preview = h('textarea', { 'aria-label': '보낼 내용', readonly: 'readonly' });
+  var body = h('textarea', { value: m.body, 'aria-label': '본문', 'data-fit': '1' });
+  var preview = h('textarea', { 'aria-label': '보낼 내용', readonly: 'readonly', 'data-fit': '1' });
+  body.addEventListener('input', function () { fitHeight(body); });
   var reason = h('div', { 'class': 'error' });
   var copy = button('복사', function () {
     // 저장하지 않은 편집이 있으면 먼저 저장해 다시 검사한다.
@@ -130,6 +142,7 @@ function messageCard(m) {
     preview.value = m.text;
     reason.textContent = m.blocked;
     reason.classList.toggle('hidden', !m.blocked);
+    requestAnimationFrame(function () { fitHeight(body); fitHeight(preview); });
   }
   function save() {
     return call('apiSaveMessage', m.id, body.value).then(function (updated) { m = updated; body.value = m.body; paint(); });
