@@ -72,7 +72,7 @@ function apiArchiveInbox(fileId) {
 
 /** Claude 프로젝트 지침에 붙여 넣을 글. 출력 규격은 설정의 지시문과 같은 것을 쓴다. */
 function apiProjectInstructions() {
-  var prompt = apiGetPrompt();
+  var prompt = storedPrompt_();
   var schema = prompt.slice(prompt.indexOf('{\n'));
   var folderId = getSettings_()['접수함ID'];
   return [
@@ -86,6 +86,7 @@ function apiProjectInstructions() {
     '   - "categories"를 추가한다: "열람", "안내", "취합", "외부제출" 중 해당하는 것의 배열. "열람"은 단독으로만 쓴다.',
     '   - 취합 열 이름은 붙임 서식의 열 이름과 순서를 그대로 쓴다.',
     '   - 메시지에서 기한은 {교내기한}, 시트 주소는 {링크}로 쓴다. 학생 안내에는 {링크}를 넣지 않는다.',
+    '   - ' + MESSAGE_RULE,
     '4. Google Drive 커넥터로 ' + (folderId ? 'ID가 ' + folderId + '인 ' : '') + '"' + INBOX_NAME + '" 폴더에 파일을 만든다.',
     '   - 파일 이름: 공문_YYYYMMDD_제목.json (날짜는 오늘)',
     '   - 내용: JSON만. 설명이나 코드블록 표시를 넣지 않는다. Google 문서로 변환하지 않는다.',

@@ -31,8 +31,12 @@ function apiDefaultInternalDue(externalDue) {
   return minusWorkdays_(externalDue, Number(getSettings_()['교내기한간격'] || 1));
 }
 
-function apiGetPrompt() {
+function storedPrompt_() {
   return getSettings_()['지시문'] || DEFAULT_PROMPT;
+}
+
+function apiGetPrompt() {
+  return storedPrompt_() + '\n\n' + MESSAGE_RULE;
 }
 
 /** 코드블록 표시와 앞뒤 설명문을 빼고 첫 번째 JSON 객체를 찾는다. */
@@ -347,7 +351,10 @@ function apiAmendNotice(id, input) {
       '수정일': now_()
     });
     log_('정정', id, changes.join('\n'));
-    var body = (getSettings_()['서식_정정'] || DEFAULT_SETTINGS['서식_정정']).split('{변경내용}').join(changes.join('\n'));
+    // 메시지에는 요약·열 순서 변경을 빼고 알린다 (이력에는 모두 남는다).
+    var brief = changes.filter(function (c) { return c.indexOf('요약:') !== 0 && !/열 순서 변경$/.test(c); });
+    if (!brief.length) brief = ['안내 내용이 일부 수정되었습니다.'];
+    var body = (getSettings_()['서식_정정'] || DEFAULT_SETTINGS['서식_정정']).split('{변경내용}').join(brief.join('\n'));
     addMessage_(id, '정정', 'all_staff', body);
     return apiGetNotice(id);
   });

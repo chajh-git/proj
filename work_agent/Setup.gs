@@ -42,6 +42,10 @@ var DEFAULT_PROMPT = [
   '}'
 ].join('\n');
 
+/** 설정의 지시문을 고쳤더라도 항상 덧붙는다. */
+var MESSAGE_RULE = '메시지(messages)는 핵심(할 일, 대상, 기한, 제출 방법, 꼭 지킬 조건)을 빠뜨리지 않는 선에서 최대한 짧게 써. ' +
+  '인사말, 배경 설명, 공문 문장 옮겨 쓰기는 넣지 말고, 한 항목은 한 줄로 써.';
+
 var DEFAULT_SETTINGS = {
   '교내기한간격': '1',
   '지시문': DEFAULT_PROMPT,
